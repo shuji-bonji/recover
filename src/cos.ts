@@ -98,8 +98,34 @@ export function get(dict: CosDict | null, key: string): CosObject | undefined {
   return dict ? dictGet(dict, key) : undefined;
 }
 
-/** 鍵があるか。**値が `null` でも「ある」と数える**（`get` とはここが違う）。 */
+/**
+ * 鍵があるか。**値が `null` のエントリは無いものとして数える。**
+ *
+ * ISO 32000-2 §7.3.7:
+ *   "A dictionary entry whose value is null shall be treated the same as if
+ *    the entry does not exist."
+ *
+ * 0.1.0 までは `dict.entries.has(key)` を見ていて、この条文を当てていなかった
+ * （同じファイルの `get` は `dictGet` 経由で当てていた）。消費者は
+ * `has(descriptor, 'FontFile')` のように**「宣言されているか」を訊く**ために
+ * 使うので、`/FontFile null` の文書に「埋め込まれている」と答えていた。
+ *
+ * 字面どおりに「鍵が書かれているか」を訊きたいときは `hasRawKey` を使う。
+ * コアも同じ線を `dictGet` / `dictGetRaw` で引いている。
+ */
 export function has(dict: CosDict | null, key: string): boolean {
+  return get(dict, key) !== undefined;
+}
+
+/**
+ * 鍵が**字面どおり書かれているか**。値が `null` でも `true` を返す。
+ *
+ * 🔴 これは条文の読み方ではない。「その文書がこの鍵を書いているか」を
+ * ファイルの形として知りたいときだけ使う。適合の判定に使わないこと ——
+ * §7.3.7 が「値が null のエントリは無いのと同じ」と決めているので、
+ * 判定に使うと条文に反する。
+ */
+export function hasRawKey(dict: CosDict | null, key: string): boolean {
   return dict ? dict.entries.has(key) : false;
 }
 
@@ -136,6 +162,32 @@ export async function resolved(
   value: CosObject | undefined,
 ): Promise<CosObject | null> {
   return (await tryResolve(doc, value)).value;
+}
+
+/** 参照を辞書の鍵にするときの文字列表現（`12 0 R`）。 */
+export function refKey(ref: CosRef): string {
+  return `${ref.objectNumber} ${ref.generationNumber} R`;
+}
+
+/**
+ * 数値の配列。要素に数値でないものが混じっていたら `null` を返す。
+ *
+ * 🔴 `null` は「そこに無い」と「読めなかった」の両方を指す。この関数は 2 つを
+ * 分けない —— 分ける必要がある呼び出し側は `tryResolve` を直接使うこと。
+ */
+export async function numbersOf(
+  doc: PdfDocument,
+  value: CosObject | undefined,
+): Promise<number[] | null> {
+  const array = asArray(await resolved(doc, value));
+  if (array === null) return null;
+  const out: number[] = [];
+  for (const item of array.items) {
+    const n = numberOf(await resolved(doc, item));
+    if (n === null) return null;
+    out.push(n);
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ *
