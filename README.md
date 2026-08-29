@@ -1,25 +1,40 @@
 # @normativepdf/recover
 
-壊れた相互参照チェーンを読むための**回復方針**。`startxref` → `/Prev` を歩き、
-1 節も読めなければ `N G obj` を数え上げて表を組み直し、**どこまで読んだかを申告する**。
+Reads a PDF as far as it can when the cross-reference table does not follow
+ISO 32000-2 §7.5.
 
-[normativepdf](https://github.com/shuji-bonji/normativepdf) は ISO 32000-2 §7.5 を
-条文どおりに読み、条文に反する文書を受け取らない。それは正しいが、監査に持ち込まれる
-文書こそ壊れている。このパッケージはその隣に立つ ——
-**コアが「受け取らない」と言い、こちらが「受け取らなかったときにどうするか」を持つ。**
+It walks `startxref` → `/Prev`. When a link cannot be followed it falls back to
+an earlier `startxref`. When no section can be read at all it scans the file for
+`N G obj` and rebuilds the table. **Whatever it does, it returns how far it got.**
 
-> 🔴 **判定は入っていない。** `DocumentScope` / `ReadingScope` は「どこまで読んだか」で
-> あって、「条文に適合しているか」ではない。適合の判定は消費者の仕事である。
+> 🔴 **This package does not judge conformance.** `DocumentScope` and
+> `ReadingScope` answer "how much was read", not "does this conform". Conformance
+> is the caller's decision.
 
-## インストール
+## Why this is not part of the core
+
+[normativepdf](https://github.com/shuji-bonji/normativepdf) reads §7.5 as
+written and throws on a document that violates it. That is the right behaviour
+for a library. But documents that arrive for auditing are usually the damaged
+ones, and refusing them means nobody ever sees what is inside.
+
+This package sits outside the core. The core says "this violates the clause, so
+I will not accept it"; this package decides what to do with the documents it
+refused. Re-reading involves guesswork — trying an earlier `startxref`,
+detecting cycles, rebuilding the table — so it does not belong in a core whose
+2,907-specimen gate asserts that it reads exactly what the clause says.
+The reasoning is in
+[ADR-0010](https://github.com/shuji-bonji/normativepdf/blob/main/docs/adr/0010-recover-package.md).
+
+## Install
 
 ```sh
 npm install @normativepdf/recover
 ```
 
-依存は `normativepdf` 1 つだけ。
+`normativepdf` is the only dependency.
 
-## 使う
+## Usage
 
 ```ts
 import { openDocument, toReadingScope } from '@normativepdf/recover';
@@ -27,37 +42,39 @@ import { openDocument, toReadingScope } from '@normativepdf/recover';
 const { doc, scope } = await openDocument(bytes);
 
 if (scope.reconstructed) {
-  // 相互参照表はファイルが持っているものではなく、こちらが組み直したものである。
-  // 報告の読み手に伏せてよい事実ではない。
+  // The cross-reference table here was rebuilt by this package. It is not the
+  // one the file carries, and a reader of the report needs to be told so.
 }
 
-// 出力に載せる形（COS 辞書を落とす）
+// The shape meant for output (COS dictionaries dropped)
 const declared = toReadingScope(scope);
 ```
 
-`openDocument` は 2 段である。
+`openDocument` works in two steps.
 
-1. `parsePdf` に渡す。読めたらそれをそのまま使う（**方針を挟まない**）
-2. 断られたら回復方針で歩き、読めた節から文書を組み立てる
+1. Hand the bytes to `parsePdf`. If that succeeds, use the result **unchanged**.
+2. If it refuses, re-read using the recovery steps below and assemble a document.
 
-pdf-verify-mcp のコーパス 2,947 検体では、2,930 件が 1 で読める。
-回復方針が当たるのは残り 17 件だけで、そこだけが「ライブラリの答え」ではない。
-どちらだったかは `scope.recovered` が申告する。
+Across pdf-verify-mcp's 2,947 specimens, 2,930 succeed at step 1. Only the
+remaining 17 reach step 2, and only those 17 stop being "what the library read".
+`scope.recovered` records which path a document took.
 
-## 回復方針は 4 つ
+## The four recovery steps
 
-1. 最後の `startxref` が読めなければ、古い入口を順に試す（試したことは申告する）
-2. `/Prev` が正の整数でなければ、そこで打ち切る —— 「きれいに終わった」とは言わない
-3. 巡回と `MAX_REVISIONS` で止める
-4. 線形化（Annex F）の 2 節は 1 リビジョンに畳む
+1. If the last `startxref` is unreadable, try earlier ones in turn
+   (recorded in `newestSectionUnreadable`).
+2. If `/Prev` is not a positive integer, stop following it — and do not claim
+   the chain was walked to the end.
+3. Stop on a cycle, and at 200 revisions.
+4. Fold the two sections of a linearised file (Annex F) into one revision.
 
-止まり方は normativepdf と同じ 5 値（`complete` / `prev-zero` / `unreadable` /
-`cyclic` / `malformed`）で `scope.chainStop.kind` に出る。
-**「終わりまで来た」と「これ以上行けなかった」は別の事実である。**
+Why the walk stopped is in `scope.chainStop.kind`, using the same five values as
+normativepdf (`complete` / `prev-zero` / `unreadable` / `cyclic` / `malformed`).
+**"Reached the end" and "could not go further" are different values.**
 
-## デバッグ
+## Debug output
 
-このパッケージは既定でどこにも出さない。要るなら届け先を渡す。
+Nothing is written anywhere by default. Pass a function if you want output.
 
 ```ts
 await openDocument(bytes, {
@@ -65,22 +82,24 @@ await openDocument(bytes, {
 });
 ```
 
-> 🔴 **stdout に書く実装を渡さないこと。** 第 1 消費者は MCP サーバであり、
-> stdout は JSON-RPC の通り道である。
+> 🔴 **Do not pass a function that writes to stdout.** The first consumer of this
+> package is an MCP server, where bytes on stdout are read as JSON-RPC messages
+> and fail to parse.
 
-## 何が入っているか
+## What is in it
 
-| 出すもの | 中身 |
+| File | Contents |
 |---|---|
-| `cos.ts` | COS の読み口（`asDict` / `asRef` / `tryResolve` / `enumerateObjects` / `decodedBytes` …）。**判定は書かない** |
-| `xref-walk.ts` | `walkXrefChain` / `reconstructXref` と回復方針。`findOrigin` / `readToken` などのバイト操作も |
+| `cos.ts` | Functions for reading COS (`asDict`, `asRef`, `tryResolve`, `enumerateObjects`, `decodedBytes`, …). **No judgement is written here** |
+| `xref-walk.ts` | `walkXrefChain` and `reconstructXref`, plus the four steps above. Also byte-level helpers such as `findOrigin` and `readToken` |
 | `document.ts` | `openDocument` / `DocumentScope` / `toReadingScope` |
 
-## 決裁
+These 1,189 lines were moved unchanged out of pdf-verify-mcp 0.21.1's
+`src/services/`. That the move changed no output was checked over 2,950
+specimens × 7 tools = 20,650 calls, with zero differences.
 
-[ADR-0010](https://github.com/shuji-bonji/normativepdf/blob/main/docs/adr/0010-recover-package.md)
-—— なぜコアにも `@normativepdf/document` にも入れないか。
+日本語版は [README.ja.md](./README.ja.md)。
 
-## ライセンス
+## License
 
 MIT

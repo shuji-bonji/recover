@@ -1,15 +1,27 @@
 # @normativepdf/recover
 
-壊れた相互参照チェーンを読むための**回復方針**。`startxref` → `/Prev` を歩き、
-1 節も読めなければ `N G obj` を数え上げて表を組み直し、**どこまで読んだかを申告する**。
+相互参照表が ISO 32000-2 §7.5 のとおりでない PDF を、読める範囲まで読む。
 
-[normativepdf](https://github.com/shuji-bonji/normativepdf) は ISO 32000-2 §7.5 を
-条文どおりに読み、条文に反する文書を受け取らない。それは正しいが、監査に持ち込まれる
-文書こそ壊れている。このパッケージはその隣に立つ ——
-**コアが「受け取らない」と言い、こちらが「受け取らなかったときにどうするか」を持つ。**
+`startxref` から `/Prev` を順に辿る。辿れなければ 1 つ前の `startxref` を試す。
+それでも節が 1 つも読めなければ、ファイルの中の `N G obj` を数え上げて表を組み直す。
+そして **どこまで読んだかを返り値に入れて返す。**
 
-> 🔴 **判定は入っていない。** `DocumentScope` / `ReadingScope` は「どこまで読んだか」で
-> あって、「条文に適合しているか」ではない。適合の判定は消費者の仕事である。
+> 🔴 **このパッケージは適合を判定しない。** `DocumentScope` と `ReadingScope` が
+> 答えるのは「どこまで読んだか」だけで、「条文に適合しているか」ではない。
+> 適合の判定は利用する側が行う。
+
+## なぜコアと別のパッケージなのか
+
+[normativepdf](https://github.com/shuji-bonji/normativepdf) は §7.5 を条文どおりに
+読み、条文に反する文書は受け取らずに例外を投げる。それは正しい。
+ただし監査に持ち込まれる文書は壊れていることが多く、受け取らないだけで終わると、
+その文書に何が書いてあるかを誰も見ないまま終わる。
+
+このパッケージはコアの外側にある。コアが「条文に反するので受け取らない」と言い、
+こちらが「受け取らなかった文書をどう読むか」を持つ。読み直す手順には推測が入る
+（1 つ前の `startxref` を試す・巡回を検出する・表を組み直す）ので、
+条文どおりに読むことを 2,907 件の検体で検査しているコアには入れない。
+決めた経緯は [ADR-0010](https://github.com/shuji-bonji/normativepdf/blob/main/docs/adr/0010-recover-package.md)。
 
 ## インストール
 
@@ -17,9 +29,9 @@
 npm install @normativepdf/recover
 ```
 
-依存は `normativepdf` 1 つだけ。
+依存しているのは `normativepdf` 1 つだけである。
 
-## 使う
+## 使い方
 
 ```ts
 import { openDocument, toReadingScope } from '@normativepdf/recover';
@@ -27,37 +39,39 @@ import { openDocument, toReadingScope } from '@normativepdf/recover';
 const { doc, scope } = await openDocument(bytes);
 
 if (scope.reconstructed) {
-  // 相互参照表はファイルが持っているものではなく、こちらが組み直したものである。
-  // 報告の読み手に伏せてよい事実ではない。
+  // このとき相互参照表は、ファイルが持っているものではなく、
+  // このパッケージが組み直したものである。報告の読み手に伏せてよい事実ではない。
 }
 
-// 出力に載せる形（COS 辞書を落とす）
+// 出力に載せる形（COS 辞書を落としたもの）
 const declared = toReadingScope(scope);
 ```
 
-`openDocument` は 2 段である。
+`openDocument` は 2 段になっている。
 
-1. `parsePdf` に渡す。読めたらそれをそのまま使う（**方針を挟まない**）
-2. 断られたら回復方針で歩き、読めた節から文書を組み立てる
+1. まず `parsePdf` に渡す。読めたらその結果をそのまま使う（**手を加えない**）
+2. 断られたら、下の手順で読み直して文書を組み立てる
 
-pdf-verify-mcp のコーパス 2,947 検体では、2,930 件が 1 で読める。
-回復方針が当たるのは残り 17 件だけで、そこだけが「ライブラリの答え」ではない。
-どちらだったかは `scope.recovered` が申告する。
+pdf-verify-mcp の検体 2,947 件では、2,930 件が 1 で読める。2 に入るのは残り 17 件
+だけで、その 17 件だけが「ライブラリが読んだ結果」ではなくなる。
+どちらだったかは `scope.recovered` が持っている。
 
-## 回復方針は 4 つ
+## 読み直す手順は 4 つ
 
-1. 最後の `startxref` が読めなければ、古い入口を順に試す（試したことは申告する）
-2. `/Prev` が正の整数でなければ、そこで打ち切る —— 「きれいに終わった」とは言わない
-3. 巡回と `MAX_REVISIONS` で止める
-4. 線形化（Annex F）の 2 節は 1 リビジョンに畳む
+1. 最後の `startxref` が読めなければ、1 つ前の `startxref` を順に試す
+   （試したことは `newestSectionUnreadable` に入れる）
+2. `/Prev` が正の整数でなければ、そこで辿るのをやめる。
+   このとき「最後まで辿れた」とは言わない
+3. 巡回している場合と、200 リビジョンを超えた場合は止める
+4. 線形化（Annex F）の 2 つの節は、1 リビジョンとして数える
 
-止まり方は normativepdf と同じ 5 値（`complete` / `prev-zero` / `unreadable` /
-`cyclic` / `malformed`）で `scope.chainStop.kind` に出る。
-**「終わりまで来た」と「これ以上行けなかった」は別の事実である。**
+辿るのをやめた理由は `scope.chainStop.kind` に入る。値は normativepdf と同じ 5 つ
+（`complete` / `prev-zero` / `unreadable` / `cyclic` / `malformed`）。
+**「最後まで辿れた」と「これ以上辿れなかった」は別の値になる。**
 
-## デバッグ
+## デバッグ出力
 
-このパッケージは既定でどこにも出さない。要るなら届け先を渡す。
+既定では何も出力しない。要るなら出力する関数を渡す。
 
 ```ts
 await openDocument(bytes, {
@@ -65,21 +79,21 @@ await openDocument(bytes, {
 });
 ```
 
-> 🔴 **stdout に書く実装を渡さないこと。** 第 1 消費者は MCP サーバであり、
-> stdout は JSON-RPC の通り道である。
+> 🔴 **stdout に書く関数を渡さないこと。** このパッケージを最初に使うのは
+> MCP サーバで、そこでは stdout に書いたバイトが JSON-RPC のメッセージとして
+> 読まれ、パースに失敗する。
 
-## 何が入っているか
+## 入っているもの
 
-| 出すもの | 中身 |
+| ファイル | 中身 |
 |---|---|
-| `cos.ts` | COS の読み口（`asDict` / `asRef` / `tryResolve` / `enumerateObjects` / `decodedBytes` …）。**判定は書かない** |
-| `xref-walk.ts` | `walkXrefChain` / `reconstructXref` と回復方針。`findOrigin` / `readToken` などのバイト操作も |
+| `cos.ts` | COS を読むための関数（`asDict` / `asRef` / `tryResolve` / `enumerateObjects` / `decodedBytes` など）。**ここに判定は書かない** |
+| `xref-walk.ts` | `walkXrefChain` と `reconstructXref`、および上の 4 つの手順。`findOrigin` / `readToken` などのバイト操作も |
 | `document.ts` | `openDocument` / `DocumentScope` / `toReadingScope` |
 
-## 決裁
-
-[ADR-0010](https://github.com/shuji-bonji/normativepdf/blob/main/docs/adr/0010-recover-package.md)
-—— なぜコアにも `@normativepdf/document` にも入れないか。
+pdf-verify-mcp 0.21.1 の `src/services/` から、1,189 行をそのまま移したものである。
+移したときに出力が変わっていないことは、検体 2,950 件 × ツール 7 本 =
+20,650 回の呼び出しで差が 0 件であることを確かめてある。
 
 ## ライセンス
 

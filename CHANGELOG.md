@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 最初の版。pdf-verify-mcp 0.21.1 の `src/services/` から 3 ファイル 1,189 行を
   そのまま移した（ADR-0010）。`cos.ts` / `xref-walk.ts` / `document.ts`。
-- `onDebug` —— 移送で落とした `logger` の代わり。既定はどこにも出さない。
-  🔴 stdout に書く実装を渡さないこと。
+  中身は 1 行も書き換えていない。
+- `onDebug` を足した。切り出すときに落とした `logger` の代わりで、
+  渡さなければ何も出力しない。🔴 stdout に書く関数を渡さないこと。
 - `XrefKind` と `ReadingScope` をこのパッケージで定義して export する
   （消費者は再 export で受ける）。
 
