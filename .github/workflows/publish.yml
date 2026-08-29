@@ -1,9 +1,20 @@
 name: Publish to npm
 
 # Trusted Publisher (OIDC) ベースで npm へ publish する。
-# 事前に npmjs.com 側でこのリポジトリ（shuji-bonji/normativepdf-recover）と
+# 事前に npmjs.com 側でこのリポジトリ（shuji-bonji/recover）と
 # workflow ファイル名 (publish.yml) を Trusted Publisher として登録しておくこと。
 # → https://docs.npmjs.com/trusted-publishers
+#
+# 🔴 **0.1.0 だけは手元から publish する。** npmjs.com の Trusted Publisher の
+# 設定画面はパッケージのページの中にあり、registry にまだ無いパッケージには
+# 設定できない（npm/cli#8544 は 2026-08-29 時点で open。PyPI と違い、
+# 存在しないパッケージに対する事前登録の口が無い）。手順:
+#
+#   1. npm publish --access public --provenance=false
+#      （publishConfig.provenance: true があるので、CI の外では明示的に外す。
+#        この 1 版だけ provenance が付かない）
+#   2. npmjs.com のパッケージ設定 → Trusted Publisher を登録
+#   3. 0.1.1 以降はこの workflow（tag v* の push）で出る
 
 on:
   push:
