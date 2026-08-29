@@ -1,0 +1,70 @@
+{
+  "name": "@normativepdf/recover",
+  "version": "0.1.0",
+  "description": "Recovery policy for reading damaged PDF cross-reference chains. Walks startxref -> /Prev, rebuilds the table when no section can be read, and declares how far it got. It reads; it does not judge",
+  "keywords": [
+    "pdf",
+    "iso-32000",
+    "xref",
+    "recovery",
+    "cos",
+    "typescript"
+  ],
+  "author": "shuji-bonji",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shuji-bonji/normativepdf-recover.git"
+  },
+  "bugs": {
+    "url": "https://github.com/shuji-bonji/normativepdf-recover/issues"
+  },
+  "homepage": "https://github.com/shuji-bonji/normativepdf-recover#readme",
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.ja.md"
+  ],
+  "scripts": {
+    "check:engines": "node scripts/check-engines.mjs",
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
+    "lint": "biome lint ./src ./tests",
+    "lint:fix": "biome lint --fix ./src ./tests",
+    "format": "biome format ./src ./tests",
+    "format:fix": "biome format --write ./src ./tests",
+    "check": "biome check ./src ./tests",
+    "check:fix": "biome check --fix ./src ./tests",
+    "prepublishOnly": "npm run build"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "dependencies": {
+    "normativepdf": "0.9.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.4",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
