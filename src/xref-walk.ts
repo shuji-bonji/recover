@@ -274,7 +274,6 @@ export async function walkXrefChain(
   options: WalkOptions = {},
 ): Promise<WalkedChain | null> {
   const targets = collectStartxrefTargets(bytes);
-  if (targets.length === 0) return null;
 
   // Normally the last `startxref` is the entry point. When it does not point
   // at a parseable section the file still has to be described rather than
@@ -293,6 +292,32 @@ export async function walkXrefChain(
       entrySection = probe;
       newestSectionUnreadable = i !== targets.length - 1;
       break;
+    }
+  }
+  // 🔴 `startxref` がどれも読めなかった。**それでもこの文書は相互参照節を持っている
+  // かもしれない。** 相互参照ストリームは `N G obj` で書かれた普通の間接オブジェクト
+  // なので（§7.5.8.1）、走査すれば見つかる。古い形式の表も `xref` キーワードで見つかる。
+  //
+  // ここで見つけたものは**ファイルが持っている表そのもの**であって、
+  // `reconstructXref` の推測ではない。入口を自分で決めた点だけが違うので、
+  // `newestSectionUnreadable` を立てて「末尾のバイトを代表していない」と申告する。
+  //
+  // 出自: 2026-08-30、`ua-broken-startxref.pdf`。`startxref 9999` がファイル長 1,317 の
+  // 外を指しており、`targets` は 1 個・それが読めないので null を返していた。
+  // 実際には 1105 バイト目に `/Type /XRef` があり、そこを読むと 11 件（うち 7 件は
+  // オブジェクトストリームの中）が取れる。組み直しでは上位の 3 件しか見えず、
+  // カタログ（オブジェクト 2）に届かない。
+  if (entry === null) {
+    const scanned = findXrefSectionOffsets(bytes, origin);
+    for (let i = scanned.length - 1; i >= 0; i -= 1) {
+      const probe = await readSection(bytes, origin, scanned[i], options.onDebug);
+      if (probe) {
+        entry = scanned[i];
+        entrySection = probe;
+        newestSectionUnreadable = true;
+        options.onDebug?.(CONTEXT, `no startxref target could be read; entered at ${scanned[i]}`);
+        break;
+      }
     }
   }
   if (entry === null) return null;
@@ -410,10 +435,11 @@ export async function walkXrefChain(
  * 呼ぶのは `walkXrefChain` が 1 節も読めなかったときだけ。
  * 後ろにある定義が前の定義を上書きする（増分更新は後ろが新しい・§7.5.6）。
  */
-export function reconstructXref(
-  bytes: Uint8Array,
-  origin: number,
-): { entries: Map<number, XrefEntry>; trailer: CosDict } | null {
+/**
+ * ファイルの中の `N G obj` を数え上げる。後ろにある定義が前を上書きする
+ * （増分更新は後ろが新しい・§7.5.6）。返すオフセットは `origin` 相対。
+ */
+function scanIndirectObjects(bytes: Uint8Array, origin: number): Map<number, XrefEntry> {
   const entries = new Map<number, XrefEntry>();
   for (let i = origin; i + 3 <= bytes.length; i += 1) {
     if (bytes[i] !== 0x6f || bytes[i + 1] !== 0x62 || bytes[i + 2] !== 0x6a) continue; // "obj"
@@ -435,6 +461,52 @@ export function reconstructXref(
     if (!Number.isFinite(objectNumber) || !Number.isFinite(generation)) continue;
     entries.set(objectNumber, { type: 'in-use', offset: numStart - origin, generation });
   }
+  return entries;
+}
+
+/**
+ * 相互参照節の位置をファイルの中から探す。`origin` 相対のオフセットを昇順で返す。
+ *
+ * `startxref` を一切見ない。**入口が読めない文書でも、節そのものはファイルにある**
+ * ことが多い。探し方は 2 通り:
+ *
+ * - 古い形式の表 —— `xref` キーワード（§7.5.4）。`startxref` の一部は除く
+ * - 相互参照ストリーム —— `/Type /XRef` の間接オブジェクト（§7.5.8.1）。
+ *   ストリームは普通のオブジェクトなので `N G obj` の走査で見つかる
+ *
+ * ここで返すのは**推測ではない** —— 読むのはファイルが持っている表である。
+ * 推測が入るのは入口の選び方だけで、それは呼び出し側が
+ * `newestSectionUnreadable` として申告する。
+ */
+export function findXrefSectionOffsets(bytes: Uint8Array, origin: number): number[] {
+  const offsets = new Set<number>();
+  for (const at of findAll(bytes, 'xref', origin)) {
+    // `startxref` の中の `xref` を拾わない
+    if (at >= 5 && LATIN1.decode(bytes.subarray(at - 5, at)) === 'start') continue;
+    offsets.add(at - origin);
+  }
+  for (const entry of scanIndirectObjects(bytes, origin).values()) {
+    if (entry.type !== 'in-use') continue;
+    try {
+      const reader = new TokenReader(new ByteCursor(bytes, origin + entry.offset));
+      const object = parseIndirectObject(reader).object;
+      // ストリームは辞書ではない。辞書を取り出してから見る
+      const dict = object.kind === 'stream' ? object.dict : null;
+      if (!dict) continue;
+      const type = dictGet(dict, 'Type');
+      if (type?.kind === 'name' && type.value === 'XRef') offsets.add(entry.offset);
+    } catch {
+      // 読めないオブジェクトは飛ばす
+    }
+  }
+  return [...offsets].sort((a, b) => a - b);
+}
+
+export function reconstructXref(
+  bytes: Uint8Array,
+  origin: number,
+): { entries: Map<number, XrefEntry>; trailer: CosDict } | null {
+  const entries = scanIndirectObjects(bytes, origin);
   if (entries.size === 0) return null;
 
   // trailer は後ろにあるものが新しい。読めたものを新しい順に重ねる。
@@ -449,8 +521,49 @@ export function reconstructXref(
       // 読めない trailer は飛ばす —— ここは推測の上の推測にしない
     }
   }
+  // trailer キーワードが無くても、この文書に trailer が無いとは限らない。
+  //
+  // 🔴 **PDF の trailer には形が 2 つある。** `trailer` キーワードに続く辞書（§7.5.5）と、
+  // 相互参照ストリームの辞書（§7.5.8.2）である。後者について条文はこう言う ——
+  // 「Cross-reference streams shall contain the required entries ... in addition to
+  //  the entries common to all streams ... **and trailer dictionaries
+  //  (Table 15 — Entries in the file trailer dictionary)**」。
+  // つまり `/Root` は `/Type /XRef` の辞書に書いてある。
+  //
+  // 出自: 2026-08-30、`ua-broken-startxref.pdf`。`startxref` がファイル長の外を
+  // 指しており、`trailer` キーワードが無く、カタログはオブジェクトストリーム
+  // （§7.5.7）の中にいた。下の `/Type /Catalog` 走査は上位の `N G obj` しか見ない
+  // ので映らず、`/Root` を目の前の相互参照ストリームの辞書に持ったまま null を
+  // 返していた。verify のコーパス 2,953 件で組み直せなかった 3 件はすべてこの形。
   if (!merged.has('Root')) {
-    // trailer が無い（相互参照ストリームだけの文書）なら、/Type /Catalog を探す
+    // 後ろにあるものが新しい（§7.5.6）ので、オフセットの大きい順に重ねる
+    const inUseByOffsetDesc = [...entries.values()]
+      .filter((e): e is Extract<XrefEntry, { type: 'in-use' }> => e.type === 'in-use')
+      .sort((a, b) => b.offset - a.offset);
+    for (const entry of inUseByOffsetDesc) {
+      try {
+        const reader = new TokenReader(new ByteCursor(bytes, origin + entry.offset));
+        const object = parseIndirectObject(reader).object;
+        // ストリームは辞書ではない。辞書を取り出してから見る
+        const dict = object.kind === 'stream' ? object.dict : null;
+        if (!dict) continue;
+        const type = dictGet(dict, 'Type');
+        if (type?.kind !== 'name' || type.value !== 'XRef') continue;
+        // Table 15 の項目だけを取る。`/Prev` は組み直しでは意味を持たない
+        // （表はいま数え上げたもので、前の節を歩き直させると推測が二重になる）。
+        // `/W` `/Index` `/Length` `/Filter` は相互参照ストリーム自身の項目で、
+        // trailer の項目ではない（Table 17 / Table 5）。
+        for (const key of ['Size', 'Root', 'Encrypt', 'Info', 'ID']) {
+          const value = dictGet(dict, key);
+          if (value !== undefined && value !== null && !merged.has(key)) merged.set(key, value);
+        }
+      } catch {
+        // 読めないオブジェクトは飛ばす
+      }
+    }
+  }
+  if (!merged.has('Root')) {
+    // それでも無ければ、上位の `N G obj` から /Type /Catalog を探す
     for (const [objectNumber, entry] of entries) {
       if (entry.type !== 'in-use') continue;
       try {

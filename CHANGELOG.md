@@ -7,6 +7,98 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-08-30
+
+**相互参照ストリームだけの文書は、入口が読めなくなると 1 バイトも読めなかった。**
+
+`ua-broken-startxref.pdf`（`startxref` がファイル長の外を指す・1,317 バイト）で
+pdf-verify-mcp の全 7 ツールが `PARSE_FAILED` を返していた。コーパス 2,953 件に
+残っていた唯一の isError である。
+
+### Fixed
+
+- **`startxref` がどれも読めないとき、相互参照節そのものをファイルの中から探す。**
+
+  相互参照ストリームは `N G obj` で書かれた普通の間接オブジェクトなので
+  （§7.5.8.1）、走査すれば見つかる。古い形式の表も `xref` キーワードで見つかる。
+  `walkXrefChain` は `startxref` の値を全部試したあと、それでも 1 節も読めなければ
+  探しに行く。新しい `findXrefSectionOffsets(bytes, origin)` を公開した。
+
+  ここで読むのは**ファイルが持っている表そのもの**である。`reconstructXref` の
+  推測ではないので `reconstructed` は `false` のまま。入口を自分で決めた点だけが
+  違うので、`newestSectionUnreadable` を立てて「末尾のバイトを代表していない」と
+  申告する。
+
+  `ua-broken-startxref.pdf` は 11 件（うち 7 件はオブジェクトストリームの中）を
+  読み、ページツリーに到達する。組み直しでは上位の 3 件しか見えず、カタログ
+  （オブジェクト 2）に届かない。
+
+- **組み直しが `/Root` を相互参照ストリームの辞書からも取る。**
+
+  🔴 **PDF の trailer には形が 2 つある** —— `trailer` キーワードに続く辞書（§7.5.5）と、
+  相互参照ストリームの辞書（§7.5.8.2）である。後者について条文はこう言う:
+
+  > Cross-reference streams shall contain the required entries ... in addition to
+  > the entries common to all streams ... **and trailer dictionaries
+  > (Table 15 — Entries in the file trailer dictionary)**.
+
+  `reconstructXref` は `trailer` キーワードしか探しておらず、見つからなければ
+  上位の `N G obj` から `/Type /Catalog` を探していた。カタログがオブジェクト
+  ストリーム（§7.5.7）の中にいる文書では**どちらも当たらない**。`/Root` を
+  目の前の `/Type /XRef` の辞書に持ったまま `null` を返していた。
+
+  Table 15 の項目（`Size` `Root` `Encrypt` `Info` `ID`）だけを取る。`/Prev` は
+  取らない —— 表はいま数え上げたもので、前の節を歩き直させると推測が二重になる。
+  `/W` `/Index` `/Length` `/Filter` は相互参照ストリーム自身の項目であって
+  trailer の項目ではない（Table 17 / Table 5）。
+
+### 受入（pdf-verify-mcp のコーパス 2,953 件）
+
+`openDocument` を全件に当てて、射程・オブジェクト数・ページツリー到達を突き合わせた。
+
+```
+0.1.1 -> 0.1.2 : 差 2 件
+
+  ua-broken-startxref.pdf
+    拒否 -> objects=11 reconstructed=false sections=1 pages=1 reached=true
+
+  veraPDF PDF_A-1b/6.1.2 File header/veraPDF test suite 6-1-2-t01-fail-a.pdf
+    objects=17 reconstructed=true  sections=0  ->
+    objects=18 reconstructed=false sections=1
+    （推測で組み直していたのをやめ、ファイルが持っている表を読むようになった）
+
+拒否した検体: 1 -> 0
+```
+
+2 つの直しは別々に測ってある。**節の走索だけで上の 2 件は動く**（辞書からの
+`/Root` は 2,953 件で差 0 件）。辞書からの `/Root` が効くのは「入口も読めず、
+節の中身も壊れているが、辞書は読める」文書で、その形はコーパスに無い。
+`scripts/lib/xrefstream-specimen-builder.mjs` で組み立てて検査に入れた。
+
+### Added
+
+- `findXrefSectionOffsets(bytes, origin)` —— 相互参照節の位置を探す。`origin` 相対の
+  オフセットを昇順で返す
+- `scripts/lib/xrefstream-specimen-builder.mjs` —— 相互参照ストリームだけの文書を
+  組み立てる（`intact` / `brokenStartxref` / `brokenStartxrefAndStream` の 3 検体）
+- 単体 4 件（15 -> 19）。3 つの変異でそれぞれ別の 1 件だけが落ちることを確かめてある
+
+### 0.1.1 の記述の訂正
+
+0.1.1 の CHANGELOG は「値が `null` のエントリを持つ検体は **0 件**」と書いているが、
+**これは誤りである。** 数えていた probe が例外を握りつぶしており、全件で数え上げに
+失敗したまま 0 を報告していた。直した probe で数えると、`has()` が訊いている鍵に
+`null` が入っている箇所は **6 か所**（検体 5 件）ある。うち 2 件は veraPDF の
+コーパスにあり、0.1.1 の時点でも存在していた:
+
+```
+veraPDF PDF_A-4/6.2.10.4.1 General/veraPDF test suite 6-2-10-4-1-t01-fail-a.pdf  /FontFile3
+veraPDF PDF_A-4/6.2.10.4.1 General/veraPDF test suite 6-2-10-4-1-t01-pass-a.pdf  /FontFile3
+```
+
+「A/B で差が出ないのは、その形が集合に無いからだ」という 0.1.1 の説明は、
+この 2 件については当たっていない。
+
 ## [0.1.1] - 2026-08-29
 
 **`has()` が ISO 32000-2 §7.3.7 を当てていなかった。**
