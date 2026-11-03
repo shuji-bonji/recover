@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-03
+
+normativepdf を **0.9.0 から 0.9.1** に上げる。recover の API と振る舞いは変わらない。
+
+### Changed
+
+- **依存の normativepdf を 0.9.1 に固定した。** 0.9.1 の変更は 1 つで、テキスト文字列
+  （§7.9.2.2）を読むとき、対になっていない UTF-16 のサロゲート・余った 1 バイト・
+  壊れた UTF-8 を U+FFFD にそろえる。recover では `src/cos.ts` が `decodeTextString`
+  を使っているので、そうした文字列を読んだときの戻り値だけが変わる。
+
+  上げる理由は、利用側で normativepdf が 2 つ入らないようにするため。recover は
+  normativepdf を版で固定しているので、0.1.2 のままだと、normativepdf 0.9.1 を使う
+  pdf-constraints・pdf-verify-mcp・pdf-reader-mcp の中に 0.9.0 と 0.9.1 が同居する。
+
 ## [0.1.2] - 2026-08-30
 
 **相互参照ストリームだけの文書は、入口が読めなくなると 1 バイトも読めなかった。**
