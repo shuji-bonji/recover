@@ -41,7 +41,7 @@ describe('相互参照ストリームだけの文書', () => {
   // `openDocument` は回復に入らず、`walkXrefChain` を通らない。つまり
   // 「`startxref` が読めても常に走査に入る」実装でも上は緑になる。
   // 歩き手を直接呼んで、入口が `startxref` から取られたことを見る。
-  it('空振り検査の対 — startxref が読めるなら、節を探しには行かない', async () => {
+  it('SPEC-RECOVER-XREF-WALK-001 空振り検査の対 — startxref が読めるなら、節を探しには行かない', async () => {
     const chain = await walkXrefChain(specimens.intact());
 
     expect(chain).not.toBeNull();
