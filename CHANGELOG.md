@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+読み口（normativepdf 0.10.0 の `ByteSource`）から読めるようにし、壊れていない文書では
+ファイル全体を読まないようにする（pdf-reader-mcp#59 の段階 4、OpenSpec の変更 `byte-source`）。
+`Uint8Array` を渡したときの答えは 0.1.3 と同じ。
+
+### Added
+
+- **`openDocument`・`walkXrefChain`・`findOrigin` が読み口を受け取る**（`SPEC-RECOVER-DOCUMENT-004`・
+  `SPEC-RECOVER-XREF-WALK-002`）。第 1 引数の型が `Uint8Array` から normativepdf の
+  `ByteInput`（`Uint8Array | ByteSource`）に広がった。
+- `scripts/source-corpus.mjs`: 基準の版（npm の 0.1.3）に `Uint8Array` を渡した答えと、この版に
+  `Uint8Array`・読み口を渡した答えを、コーパスで比べる。normativepdf のコーパス 2,917 件と、
+  qpdf で作った 10.37 MiB の検体 8 種類（暗号化・オブジェクトストリーム・線形化・壊れた
+  `startxref` を含む）で、3 つの比較すべてが差 0 件。
+
+### Changed
+
+- **`walkXrefChain` は、ファイルの末尾から探して最初に見つかる `startxref` を先に試す**
+  （`SPEC-RECOVER-XREF-WALK-002`。ISO 32000-2 R-7.5.5-1）。読める節を指していれば、ファイルの
+  中の `startxref` を全部集めない。0.1.3 は、壊れていない文書でも毎回ファイル全体を走査していた
+  （`openDocument` が節の数を数えるために `walkXrefChain` を呼ぶため）。読めなかったときは、
+  0.1.3 と同じく全部を集めて新しいものから試す。
+- **チェーンが止まって読み進めるときは、`startxref` を全部集める**（`SPEC-RECOVER-XREF-WALK-003`）。
+  一覧は、入口を選ぶほかに `continuePastStop` でも使われる。入口だけを末尾で決めて一覧を作らない形では、
+  `/Prev 0` で切れた検体（normativepdf の `corpus/_wout/dss-pades-5sigs-doctimestamp-w2.pdf`）で、
+  読み進めたリビジョンが 8 → 2、組み直しで埋めたオブジェクトが 24 → 143 に変わっていた。
+- 壊れた文書の経路（節を探す・表を組み直す）は、読み口から全体を 1 度だけ読み、使い回す。
+- 依存の normativepdf を 0.10.0 に固定した。
+
+### 測定
+
+10.37 MiB の検体を `blockSize` 65,536 の読み口で開き、ページの木まで読んだとき、読んだ量は
+元の検体・AES-256・オブジェクトストリーム・線形化のどれも 192 KiB（重なりを除く）。
+末尾の `startxref` を壊したものは全体（10.4 MiB）。
+
 ## [0.1.3] - 2026-11-03
 
 normativepdf を **0.9.0 から 0.9.1** に上げる。recover の API と振る舞いは変わらない。

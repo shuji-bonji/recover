@@ -59,6 +59,19 @@ Across pdf-verify-mcp's 2,947 specimens, 2,930 succeed at step 1. Only the
 remaining 17 reach step 2, and only those 17 stop being "what the library read".
 `scope.recovered` records which path a document took.
 
+### Reading without holding the whole file
+
+`openDocument`, `walkXrefChain` and `findOrigin` also take a normativepdf
+`ByteSource` — an object with `length`, a synchronous `read(start, end)` and an
+optional `blockSize` — in place of the bytes (0.2.0). On an intact document only
+the header, the end of the file, the cross-reference sections and the objects you
+fetch are read: the last `startxref` is tried first, found from the end of the file
+(ISO 32000-2 R-7.5.5-1). A document that needs recovery is read whole, once, because
+searching for sections and rebuilding the table has to see every byte. How bytes are
+fetched and whether blocks are cached is up to the caller. Across normativepdf's
+corpus (2,925 files), the answer — `scope`, the cross-reference table and every
+object — is the same as 0.1.3 given the whole file (`scripts/source-corpus.mjs`).
+
 ## The four recovery steps
 
 1. If the last `startxref` is unreadable, try earlier ones in turn

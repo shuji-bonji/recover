@@ -33,6 +33,13 @@ import {
   type XrefEntry,
   type XrefSection,
 } from 'normativepdf';
+import {
+  type ByteInput,
+  indexOfInput,
+  lastIndexOfInput,
+  readRange,
+  wholeOf,
+} from './byte-input.js';
 import type { DebugSink, XrefKind } from './types.js';
 
 const CONTEXT = 'xref-walk';
@@ -180,8 +187,8 @@ export function readToken(
  * not dismissed here (that is the validator's verdict, not this module's): the
  * origin falls back to 0 so the chain can still be described.
  */
-export function findOrigin(bytes: Uint8Array): number {
-  return Math.max(0, indexOfBytes(bytes, '%PDF-', 0));
+export function findOrigin(bytes: ByteInput): number {
+  return Math.max(0, indexOfInput(bytes, '%PDF-', 0));
 }
 
 /**
@@ -197,7 +204,7 @@ interface SectionRead {
 }
 
 async function readSection(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   origin: number,
   offset: number,
   onDebug?: DebugSink,
@@ -263,17 +270,54 @@ function collectStartxrefTargets(bytes: Uint8Array): number[] {
 }
 
 /**
+ * The value of the LAST `startxref` in the file, if it parses as a number —
+ * found from the end, without reading the rest of the file (R-7.5.5-1:
+ * "PDF processors should read a PDF file from its end"). `null` sends the
+ * caller to {@link collectStartxrefTargets}, which reads everything; so a value
+ * that cannot be read here (a token longer than the window, say) only costs
+ * time, never a different answer.
+ */
+function lastStartxrefTarget(bytes: ByteInput): number | null {
+  const at = lastIndexOfInput(bytes, 'startxref');
+  if (at < 0) return null;
+  const from = at + 'startxref'.length;
+  const window = readRange(bytes, from, from + TOKEN_WINDOW);
+  const token = readToken(window, 0);
+  if (!token) return null;
+  // The token reached the end of the window while the file goes on: it may be
+  // cut short, so do not trust it.
+  if (token.next >= window.length && from + window.length < bytes.length) return null;
+  const value = Number.parseInt(token.token, 10);
+  return Number.isNaN(value) ? null : value;
+}
+
+/** Bytes read after `startxref` to find its value (comments may sit in between). */
+const TOKEN_WINDOW = 1024;
+
+/**
  * Walk `startxref` → `/Prev` → … and return the revisions oldest first.
  *
  * Reading each section is normativepdf's job; everything below is the recovery
  * policy that library deliberately leaves to its consumer.
  */
 export async function walkXrefChain(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   origin: number = findOrigin(bytes),
   options: WalkOptions = {},
 ): Promise<WalkedChain | null> {
-  const targets = collectStartxrefTargets(bytes);
+  // SPEC-RECOVER-XREF-WALK-002: the last `startxref` first. Collecting every
+  // `startxref` means scanning the whole file, so it is done only when the last
+  // one does not lead to a readable section. The answer is the same either way:
+  // the loop below would try exactly this value first (the last numeric target)
+  // and stop there if it reads.
+  let targets: number[] | null = null;
+  let fastEntry: { value: number; section: SectionRead } | null = null;
+  const last = lastStartxrefTarget(bytes);
+  if (last !== null && last > 0) {
+    const section = await readSection(bytes, origin, last, options.onDebug);
+    if (section) fastEntry = { value: last, section };
+  }
+  if (fastEntry === null) targets = collectStartxrefTargets(wholeOf(bytes));
 
   // Normally the last `startxref` is the entry point. When it does not point
   // at a parseable section the file still has to be described rather than
@@ -281,10 +325,10 @@ export async function walkXrefChain(
   // because it means the trailing bytes are NOT represented in the diff.
   // The probe's result is kept: re-reading the entry section would decode the
   // same (possibly Flate + predictor) cross-reference stream twice.
-  let entry: number | null = null;
-  let entrySection: SectionRead | null = null;
+  let entry: number | null = fastEntry?.value ?? null;
+  let entrySection: SectionRead | null = fastEntry?.section ?? null;
   let newestSectionUnreadable = false;
-  for (let i = targets.length - 1; i >= 0; i -= 1) {
+  for (let i = (targets?.length ?? 0) - 1; entry === null && targets !== null && i >= 0; i -= 1) {
     const probe =
       targets[i] > 0 ? await readSection(bytes, origin, targets[i], options.onDebug) : null;
     if (probe) {
@@ -308,7 +352,7 @@ export async function walkXrefChain(
   // オブジェクトストリームの中）が取れる。組み直しでは上位の 3 件しか見えず、
   // カタログ（オブジェクト 2）に届かない。
   if (entry === null) {
-    const scanned = findXrefSectionOffsets(bytes, origin);
+    const scanned = findXrefSectionOffsets(wholeOf(bytes), origin);
     for (let i = scanned.length - 1; i >= 0; i -= 1) {
       const probe = await readSection(bytes, origin, scanned[i], options.onDebug);
       if (probe) {
@@ -368,6 +412,10 @@ export async function walkXrefChain(
   }
   let continuedPastStop = false;
   if (options.continuePastStop && stop.kind !== 'complete') {
+    // SPEC-RECOVER-XREF-WALK-003: the entry may have been chosen from the last
+    // `startxref` alone. Reading on past the stop needs every `startxref`, so
+    // collect them now — the same list the entry loop would have used.
+    if (targets === null) targets = collectStartxrefTargets(wholeOf(bytes));
     // まだ訪ねていない `startxref` の値を、新しいものから順に試す。
     // ここで足した節は `/Prev` が繋いだものではないので、そう申告する。
     for (let i = targets.length - 1; i >= 0; i -= 1) {
@@ -400,7 +448,7 @@ export async function walkXrefChain(
   const linearized =
     ordered.length >= 2 &&
     ordered[ordered.length - 1].offset < ordered[ordered.length - 2].offset &&
-    /\/Linearized\b/.test(LATIN1.decode(bytes.subarray(origin, origin + LINEARIZED_HEADER_SCAN)));
+    /\/Linearized\b/.test(LATIN1.decode(readRange(bytes, origin, origin + LINEARIZED_HEADER_SCAN)));
   if (linearized) {
     const firstPage = ordered.pop();
     const main = ordered[ordered.length - 1];

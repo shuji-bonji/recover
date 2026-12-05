@@ -30,6 +30,7 @@ import {
   type XrefChainStop,
   type XrefEntry,
 } from 'normativepdf';
+import { type ByteInput, readRange, wholeOf } from './byte-input.js';
 import { asDict, asRef, bytesOf } from './cos.js';
 import type { DebugSink, ReadingScope } from './types.js';
 import {
@@ -130,8 +131,8 @@ async function catalogReachable(doc: PdfDocument): Promise<boolean> {
 }
 
 /** §7.5.2 のヘッダ版。無い文書では null（それを違反と呼ぶのは validator の仕事）。 */
-function headerVersionOf(bytes: Uint8Array, origin: number): string | null {
-  const head = LATIN1.decode(bytes.subarray(origin, origin + 32));
+function headerVersionOf(bytes: ByteInput, origin: number): string | null {
+  const head = LATIN1.decode(readRange(bytes, origin, origin + 32));
   return /^%PDF-(\d+\.\d+)/.exec(head)?.[1] ?? null;
 }
 
@@ -165,7 +166,7 @@ function mergeXref(chain: WalkedChain): Map<number, XrefEntry> {
  * 暗号化の対象から除いているので、生バイトから直接読むのが正しい読み方である。
  */
 function readEncryptDict(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   origin: number,
   trailer: CosDict,
   xref: ReadonlyMap<number, XrefEntry>,
@@ -200,7 +201,7 @@ function idFirstOf(trailer: CosDict): Uint8Array | undefined {
  * 復号器も同じ理由で 2 段になる —— `/Encrypt` を解決するには文書が要る。
  */
 async function buildFromChain(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   chain: WalkedChain,
   options: OpenOptions,
 ): Promise<{
@@ -221,7 +222,7 @@ async function buildFromChain(
   // 表にある定義は上書きしないので、意図的に free にされたオブジェクトが復活することはない。
   let filledFromScan = 0;
   if (chain.stop.kind !== 'complete') {
-    const scanned = reconstructXref(bytes, chain.origin);
+    const scanned = reconstructXref(wholeOf(bytes), chain.origin);
     if (scanned) {
       for (const [objectNumber, entry] of scanned.entries) {
         if (xref.has(objectNumber)) continue;
@@ -312,7 +313,7 @@ async function buildFromChain(
  * どちらも無理なら、**ライブラリが名指しした条文をそのまま**投げる。
  */
 export async function openDocument(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   options: OpenOptions = {},
 ): Promise<OpenedDocument> {
   const password = options.password ?? '';
@@ -373,7 +374,7 @@ export async function openDocument(
   });
   if (!chain) {
     // 節が 1 つも読めない。ファイルの中のオブジェクトを数え上げて組み直す —— **推測である**。
-    const rebuilt = reconstructXref(bytes, origin);
+    const rebuilt = reconstructXref(wholeOf(bytes), origin);
     if (!rebuilt) {
       options.onDebug?.(
         CONTEXT,
