@@ -27,7 +27,7 @@ const open = (name: 'intact' | 'brokenStartxref' | 'brokenStartxrefAndStream') =
   openDocument(specimens[name]());
 
 describe('相互参照ストリームだけの文書', () => {
-  it('空振り検査の対 — 入口が無事なら回復に入らない', async () => {
+  it('SPEC-RECOVER-DOCUMENT-002 空振り検査の対 — 入口が無事なら回復に入らない', async () => {
     const { doc, scope } = await open('intact');
 
     expect(scope.recovered).toBe(false);
@@ -49,7 +49,7 @@ describe('相互参照ストリームだけの文書', () => {
     expect(chain?.newestSectionUnreadable).toBe(false);
   });
 
-  it('startxref がファイルの外を指しても、節を探して読む（推測ではない）', async () => {
+  it('SPEC-RECOVER-DOCUMENT-002 startxref がファイルの外を指しても、節を探して読む（推測ではない）', async () => {
     const { doc, scope } = await open('brokenStartxref');
 
     // 読んだのはファイルが持っている表そのもの。組み直しではない
@@ -67,7 +67,7 @@ describe('相互参照ストリームだけの文書', () => {
     expect(tree.pages).toHaveLength(1);
   });
 
-  it('節の中身まで壊れていたら、相互参照ストリームの辞書から /Root を取って組み直す', async () => {
+  it('SPEC-RECOVER-DOCUMENT-002 節の中身まで壊れていたら、相互参照ストリームの辞書から /Root を取って組み直す', async () => {
     const { doc, scope } = await open('brokenStartxrefAndStream');
 
     // ここは推測なので、そう申告する

@@ -21,7 +21,7 @@ const open = async (name: keyof typeof specimens) =>
   (await openDocument(toBytes(specimens[name]()))).scope;
 
 describe('DocumentScope — 相互参照チェーンの止まり方', () => {
-  it('条文どおりの文書は、回復に入らず complete で終わる', async () => {
+  it('SPEC-RECOVER-DOCUMENT-001 条文どおりの文書は、回復に入らず complete で終わる', async () => {
     const scope = await open('complete');
     expect(scope.chainStop.kind).toBe('complete');
     expect(scope.recovered).toBe(false);
@@ -31,7 +31,7 @@ describe('DocumentScope — 相互参照チェーンの止まり方', () => {
     expect(scope.objects).toBeGreaterThan(0);
   });
 
-  it('`/Prev` が自分の節を指す文書は cyclic として止まる', async () => {
+  it('SPEC-RECOVER-DOCUMENT-001 `/Prev` が自分の節を指す文書は cyclic として止まる', async () => {
     const scope = await open('cyclic');
     expect(scope.chainStop.kind).toBe('cyclic');
     expect(scope.recovered).toBe(true);
@@ -40,14 +40,14 @@ describe('DocumentScope — 相互参照チェーンの止まり方', () => {
     expect(scope.reconstructed).toBe(false);
   });
 
-  it('`/Prev` が整数でない文書は malformed として止まる（prev-zero と別）', async () => {
+  it('SPEC-RECOVER-DOCUMENT-001 `/Prev` が整数でない文書は malformed として止まる（prev-zero と別）', async () => {
     const scope = await open('malformed');
     expect(scope.chainStop.kind).toBe('malformed');
     expect(scope.recovered).toBe(true);
     expect(scope.reconstructed).toBe(false);
   });
 
-  it('相互参照節が 1 つも読めない文書では、表を組み直したと申告する', async () => {
+  it('SPEC-RECOVER-DOCUMENT-001 相互参照節が 1 つも読めない文書では、表を組み直したと申告する', async () => {
     const scope = await open('unreadableTable');
     expect(scope.chainStop.kind).toBe('unreadable');
     expect(scope.reconstructed).toBe(true);
@@ -57,7 +57,7 @@ describe('DocumentScope — 相互参照チェーンの止まり方', () => {
     expect(scope.objects).toBeGreaterThan(0);
   });
 
-  it('🔴 4 通りは互いに違う値を返す（どれかに畳まれていない）', async () => {
+  it('SPEC-RECOVER-DOCUMENT-001 🔴 4 通りは互いに違う値を返す（どれかに畳まれていない）', async () => {
     const kinds = await Promise.all(
       (['complete', 'cyclic', 'malformed', 'unreadableTable'] as const).map(
         async (n) => (await open(n)).chainStop.kind,

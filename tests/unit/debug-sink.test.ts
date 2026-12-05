@@ -37,7 +37,7 @@ async function countingStdout(run: () => Promise<void>): Promise<number> {
 }
 
 describe('onDebug — 申告の届け先', () => {
-  it('回復に入った文書では、渡した関数が呼ばれる', async () => {
+  it('SPEC-RECOVER-DOCUMENT-003 回復に入った文書では、渡した関数が呼ばれる', async () => {
     const seen: Array<[string, string]> = [];
     await openDocument(toBytes(specimens.unreadableTable()), {
       onDebug: (context, message) => seen.push([context, message]),
@@ -46,7 +46,7 @@ describe('onDebug — 申告の届け先', () => {
     expect(seen.map(([context]) => context)).toContain('document');
   });
 
-  it('🔴 条文どおりの文書では呼ばれない（空振り検査の対）', async () => {
+  it('SPEC-RECOVER-DOCUMENT-003 🔴 条文どおりの文書では呼ばれない（空振り検査の対）', async () => {
     const seen: Array<[string, string]> = [];
     await openDocument(toBytes(specimens.complete()), {
       onDebug: (context, message) => seen.push([context, message]),
@@ -54,7 +54,7 @@ describe('onDebug — 申告の届け先', () => {
     expect(seen).toEqual([]);
   });
 
-  it('渡さなくても同じ射程を返す（既定はどこにも出さない）', async () => {
+  it('SPEC-RECOVER-DOCUMENT-003 渡さなくても同じ射程を返す（既定はどこにも出さない）', async () => {
     const withSink = await openDocument(toBytes(specimens.unreadableTable()), {
       onDebug: () => {},
     });
@@ -62,7 +62,7 @@ describe('onDebug — 申告の届け先', () => {
     expect(without.scope).toEqual(withSink.scope);
   });
 
-  it('🔴 stdout には 1 バイトも書かない', async () => {
+  it('SPEC-RECOVER-DOCUMENT-003 🔴 stdout には 1 バイトも書かない', async () => {
     const bytes = await countingStdout(async () => {
       await openDocument(toBytes(specimens.unreadableTable()), {
         onDebug: () => {},
