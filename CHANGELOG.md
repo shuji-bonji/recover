@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+normativepdf を **0.10.0 から 0.12.0** に上げる。recover の API と振る舞いは変わらない。
+
+### Changed
+
+- **依存の normativepdf を 0.12.0 に固定した。** 0.10.0 から 0.12.0 までに normativepdf の
+  `src/` で変わったのは、`doc/document.ts`（`PdfDocumentEditor`）・`serialize/`（書く側）・
+  `struct/`（数の木・名前の木・親ツリー。0.11.0 と 0.12.0 で足したもの）・`index.ts` の
+  4 か所で、recover が使う読む側（`file/`・`cos/`・`syntax/`・`filter/`・`encrypt/`）に
+  差分は無い（`git diff --stat v0.10.0 v0.12.0 -- src` で確かめた）。recover のテストは
+  変更の前後で同じ件数が通る。コーパスでの比べ直しは行っていない。
+
+  上げる理由は、利用側で normativepdf が 2 つ入らないようにするため。recover は
+  normativepdf を版で固定しているので、0.2.0 のままだと、normativepdf 0.11.0 以降の
+  `readNumberTree`・`readParentTree` を使いたい pdf-reader-mcp・pdf-verify-mcp の中に
+  0.10.0 と 0.12.0 が同居する。pdf-reader-mcp で normativepdf だけを 0.12.0 に上げると、
+  recover が返す `PdfDocument`（0.10.0 の型）を 0.12.0 の関数に渡す箇所が型の検査で
+  止まる（145 件）。
+
 ## [0.2.0] - 2026-12-05
 
 読み口（normativepdf 0.10.0 の `ByteSource`）から読めるようにし、壊れていない文書では
