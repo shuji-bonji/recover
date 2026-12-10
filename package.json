@@ -1,6 +1,6 @@
 {
   "name": "@normativepdf/recover",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Recovery policy for reading damaged PDF cross-reference chains. Walks startxref -> /Prev, rebuilds the table when no section can be read, and declares how far it got. It reads; it does not judge",
   "keywords": [
     "pdf",
@@ -56,7 +56,7 @@
     "provenance": true
   },
   "dependencies": {
-    "normativepdf": "0.10.0"
+    "normativepdf": "0.12.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.4",
