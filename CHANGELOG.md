@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.2.1] - 2026-12-11
+## [0.2.1] - 2026-12-12
 
 normativepdf を **0.10.0 から 0.12.0** に上げる。recover の API と振る舞いは変わらない。
 
@@ -23,9 +23,20 @@ normativepdf を **0.10.0 から 0.12.0** に上げる。recover の API と振�
   上げる理由は、利用側で normativepdf が 2 つ入らないようにするため。recover は
   normativepdf を版で固定しているので、0.2.0 のままだと、normativepdf 0.11.0 以降の
   `readNumberTree`・`readParentTree` を使いたい pdf-reader-mcp・pdf-verify-mcp の中に
-  0.10.0 と 0.12.0 が同居する。pdf-reader-mcp で normativepdf だけを 0.12.0 に上げると、
-  recover が返す `PdfDocument`（0.10.0 の型）を 0.12.0 の関数に渡す箇所が型の検査で
-  止まる（145 件）。
+  0.10.0 と 0.12.0 が同居する。pdf-reader-mcp（0.32.0 と 0.35.1 で確かめた）で
+  normativepdf だけを 0.12.0 に上げると、recover が返す `PdfDocument`（0.10.0 の型）を
+  0.12.0 の関数に渡す箇所が型の検査で止まる（145 件）。
+
+### 利用側への影響
+
+- **`^0.2.0` で依存している pdf-reader-mcp 0.35.1 は、新しく入れると recover 0.2.1 が入る。**
+  このとき normativepdf は、pdf-reader-mcp の 0.10.0 と、recover の下の 0.12.0 の 2 つになる。
+  この組み合わせで pdf-reader-mcp 0.35.1 のテスト（単体 714 件・e2e 498 件）を回し、
+  recover 0.2.0 のときと同じ結果になることを確かめた（2026-12-12）。動作は変わらないが、
+  入る大きさは normativepdf 1 つ分増える。pdf-reader-mcp が normativepdf を 0.12.0 に
+  上げると、1 つに戻る。
+- 版を固定している pdf-constraints（0.7.3）と pdf-verify-mcp（0.36.1）は、recover 0.2.0 の
+  ままで、影響を受けない。
 
 ## [0.2.0] - 2026-12-05
 
