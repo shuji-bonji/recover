@@ -5,7 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-21
+
+normativepdf を **0.12.0 から 0.14.0** に上げる。recover の API と振る舞いは変わらない。
+
+### Changed
+
+- **依存の normativepdf を 0.14.0 に固定した。** 0.12.0 から 0.14.0 までに normativepdf の
+  `src/` で変わったのは、`doc/`（`PdfDocumentEditor`・ページの木の検査・`field-tree.ts` の
+  新設）・`serialize/incremental.ts`・`index.ts` と、読む側の `file/file-parser.ts` と
+  `syntax/object-parser.ts` の 5 か所（`git diff --stat v0.12.0 v0.14.0 -- src`）。読む側の
+  変更は、ストリームの本体を読まずにオブジェクトの頭だけを読む口（`getObjectHead`・
+  `parseIndirectObjectHead`、0.13.1）を足したもので、`getObject` の結果は変わらないと
+  normativepdf の CHANGELOG に書かれている。
+- recover のテスト（25 件）は変更の前後で同じく通る。
+- pdf-constraints 0.8.0 のゴールデン（`scripts/golden.mjs`、fixtures・veraPDF-corpus・
+  pdf20examples の 2,932 件）を、normativepdf 0.12.0 と recover 0.2.1 の組と、
+  normativepdf 0.14.0 とこの版の組で比べ、差は 0 件だった。
+
+### 上げる理由
+
+- pdf-constraints が normativepdf 0.14.0 の `inheritedFieldAttribute`（フォームのフィールドの
+  継承できる項目、pdf-verify-mcp#48）を使うため。recover が 0.12.0 のままだと、
+  pdf-constraints・pdf-verify-mcp の中に normativepdf が 2 つ入る。
 
 ## [0.2.1] - 2026-12-13
 
