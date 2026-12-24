@@ -5,6 +5,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+normativepdf を **0.14.0 から 0.15.0** に上げる。recover の API と振る舞いは変わらない。
+
+### Changed
+
+- **依存の normativepdf を 0.15.0 に固定した。** 0.14.0 から 0.15.0 までに normativepdf の
+  `src/` で変わったのは、新設の `struct/struct-tree-reading.ts`（構造木を下向きに読む
+  `readStructTree`・`indexStructTreePages`）と、その export を足した `index.ts` の 2 か所だけ
+  （`git diff --stat v0.14.0 main -- src`）。recover が使う読み口（`file/`・`syntax/`）は
+  変わっていない。
+- recover のテスト（25 件）は変更の前後で同じく通る。
+
+### 上げる理由
+
+- pdf-reader-mcp が normativepdf 0.15.0 の `readStructTree` を使うため（pdf-reader-mcp#77）。
+  recover が 0.14.0 のままだと、pdf-reader-mcp の中に normativepdf が 2 つ入り、
+  `PdfDocument` の型が合わない。
+
 ## [0.2.2] - 2026-12-21
 
 normativepdf を **0.12.0 から 0.14.0** に上げる。recover の API と振る舞いは変わらない。
