@@ -85,6 +85,26 @@ Why the walk stopped is in `scope.chainStop.kind`, using the same five values as
 normativepdf (`complete` / `prev-zero` / `unreadable` / `cyclic` / `malformed`).
 **"Reached the end" and "could not go further" are different values.**
 
+## Bytes after the last `%%EOF`
+
+A file cut off in the middle of an incremental update (ISO 32000-2 §7.5.6) still
+reads cleanly: its last `startxref` belongs to the previous revision, so that
+revision is what you get — with `scope.recovered` `false` and `chainStop.kind`
+`complete`. Whatever the unfinished update carried (a signature, for instance) is
+not read. `scope.afterEof` is where this shows.
+
+| Item | Meaning |
+| --- | --- |
+| `afterEof.bytes` | Length from the first non-white-space byte after the `%%EOF` that follows the last `startxref`, to the end of the file. `0` when only white space follows |
+| `afterEof.objects` | Number of `N G obj` found there |
+| `afterEof: null` | There is nothing to measure from: the file has no `startxref`, or no `%%EOF` follows the last one |
+
+§7.5.5 requires the last line of a file to contain only `%%EOF`, so a non-zero
+`bytes` is a file that does not meet that requirement. `objects` of 1 or more
+suggests an update that was never finished; recover reports the count and leaves
+that reading to the caller. Across normativepdf's corpus (2,914 files), 2,912 have
+`{ bytes: 0, objects: 0 }`, 2 have bytes only, and none has an object there.
+
 ## Debug output
 
 Nothing is written anywhere by default. Pass a function if you want output.

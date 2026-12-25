@@ -489,27 +489,74 @@ export async function walkXrefChain(
  */
 function scanIndirectObjects(bytes: Uint8Array, origin: number): Map<number, XrefEntry> {
   const entries = new Map<number, XrefEntry>();
-  for (let i = origin; i + 3 <= bytes.length; i += 1) {
+  for (const found of eachIndirectObject(bytes, origin)) {
+    entries.set(found.objectNumber, {
+      type: 'in-use',
+      offset: found.at - origin,
+      generation: found.generation,
+    });
+  }
+  return entries;
+}
+
+/**
+ * `from` 以降にある `N G obj` を、ファイルに現れる順に返す。`at` は `N` の位置（絶対）。
+ * `N G` を遡って読むときも `from` より前は見ない。
+ */
+function* eachIndirectObject(
+  bytes: Uint8Array,
+  from: number,
+): Generator<{ objectNumber: number; generation: number; at: number }> {
+  for (let i = from; i + 3 <= bytes.length; i += 1) {
     if (bytes[i] !== 0x6f || bytes[i + 1] !== 0x62 || bytes[i + 2] !== 0x6a) continue; // "obj"
     if (i + 3 < bytes.length && !isWhitespace(bytes[i + 3]) && !isDelimiter(bytes[i + 3])) continue;
     // 直前を遡って `N G` を読む
     let j = i - 1;
-    while (j >= origin && isWhitespace(bytes[j])) j -= 1;
+    while (j >= from && isWhitespace(bytes[j])) j -= 1;
     const genEnd = j + 1;
-    while (j >= origin && bytes[j] >= 0x30 && bytes[j] <= 0x39) j -= 1;
+    while (j >= from && bytes[j] >= 0x30 && bytes[j] <= 0x39) j -= 1;
     const genStart = j + 1;
     if (genStart === genEnd) continue;
-    while (j >= origin && isWhitespace(bytes[j])) j -= 1;
+    while (j >= from && isWhitespace(bytes[j])) j -= 1;
     const numEnd = j + 1;
-    while (j >= origin && bytes[j] >= 0x30 && bytes[j] <= 0x39) j -= 1;
+    while (j >= from && bytes[j] >= 0x30 && bytes[j] <= 0x39) j -= 1;
     const numStart = j + 1;
     if (numStart === numEnd) continue;
     const objectNumber = Number.parseInt(LATIN1.decode(bytes.subarray(numStart, numEnd)), 10);
     const generation = Number.parseInt(LATIN1.decode(bytes.subarray(genStart, genEnd)), 10);
     if (!Number.isFinite(objectNumber) || !Number.isFinite(generation)) continue;
-    entries.set(objectNumber, { type: 'in-use', offset: numStart - origin, generation });
+    yield { objectNumber, generation, at: numStart };
   }
-  return entries;
+}
+
+const EOF_MARKER = '%%EOF';
+
+/**
+ * ファイルの中で最後の `startxref` の後ろにある最初の `%%EOF` より後ろを測る
+ * （SPEC-RECOVER-DOCUMENT-005）。
+ *
+ * §7.5.5 は、ファイルの最後の行が `%%EOF` だけであることを求める。増分更新（§7.5.6）の
+ * 途中で切れたファイルは、最後の `startxref` が前の版のものになり、その `%%EOF` の後ろに
+ * 足しかけのオブジェクトが残る。前の版はそのまま読めるので、ほかの項目には何も出ない。
+ *
+ * - `bytes`: 最初の空白でないバイトから、ファイルの末尾までの長さ。空白だけなら 0
+ * - `objects`: そこにある `N G obj` の数（数え方は表を組み直すときと同じ）
+ * - `null`: 起点が無い（`startxref` が無い・最後の `startxref` の後ろに `%%EOF` が無い）
+ *
+ * 🔴 **観測であって、判定ではない。**「増分更新が途中で切れた」と言うのは利用側である。
+ * 読むのは最後の `startxref` から末尾までで、条文どおりの文書では数十バイト。
+ */
+export function measureAfterEof(bytes: ByteInput): { bytes: number; objects: number } | null {
+  const lastStartxref = lastIndexOfInput(bytes, 'startxref');
+  if (lastStartxref < 0) return null;
+  const eof = indexOfInput(bytes, EOF_MARKER, lastStartxref);
+  if (eof < 0) return null;
+  const tail = readRange(bytes, eof + EOF_MARKER.length, bytes.length);
+  let first = 0;
+  while (first < tail.length && isWhitespace(tail[first])) first += 1;
+  let objects = 0;
+  for (const _found of eachIndirectObject(tail, first)) objects += 1;
+  return { bytes: tail.length - first, objects };
 }
 
 /**

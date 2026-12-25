@@ -61,4 +61,13 @@ export interface ReadingScope {
   encrypted: boolean;
   /** 暗号化文書の鍵が導けた。false のときオブジェクトは 1 つも読めない（ADR-0008） */
   authenticated: boolean;
+  /**
+   * 最後の `startxref` の後ろにある最初の `%%EOF` より後ろ（§7.5.5）。
+   * `bytes` は最初の空白でないバイトから末尾までの長さ、`objects` はそこにある
+   * `N G obj` の数。起点が無いときは `null`。
+   *
+   * 🔴 `objects` が 1 以上なら、増分更新の途中で切れた見込みがあり、読んでいるのは
+   * 前の版である。`recovered` は `false` のままなので、この項目でしか分からない。
+   */
+  afterEof: { bytes: number; objects: number } | null;
 }

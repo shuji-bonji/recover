@@ -36,6 +36,7 @@ import type { DebugSink, ReadingScope } from './types.js';
 import {
   findOrigin,
   LATIN1,
+  measureAfterEof,
   reconstructXref,
   type WalkedChain,
   walkXrefChain,
@@ -104,6 +105,22 @@ export interface DocumentScope {
    * 許可ビット）はこれだけで判定できる。
    */
   encryptDict: CosDict | null;
+  /**
+   * ファイルの中で最後の `startxref` の後ろにある最初の `%%EOF` より後ろに、何があるか
+   * （§7.5.5 は、最後の行が `%%EOF` だけであることを求める）。
+   *
+   * - `bytes`: 最初の空白でないバイトから、ファイルの末尾までの長さ。空白だけなら 0
+   * - `objects`: そこにある `N G obj` の数
+   *
+   * 🔴 **`objects` が 1 以上のファイルは、増分更新（§7.5.6）の途中で切れた見込みがある。**
+   * そのとき読んでいるのは前の版で、足しかけの分（署名など）は読んでいない。それでも
+   * `recovered` は `false`、`chainStop.kind` は `complete` になる —— 前の版は条文どおりに
+   * 読めるからである。ここを見ないと、「署名が無い」と「署名を読めていない」が同じ答えになる。
+   *
+   * 起点が無いとき（`startxref` が無い・最後の `startxref` の後ろに `%%EOF` が無い）は
+   * `null`。`0` は「後ろを見て、何も無かった」ときだけ使う。
+   */
+  afterEof: { bytes: number; objects: number } | null;
 }
 
 export interface OpenedDocument {
@@ -317,6 +334,8 @@ export async function openDocument(
   options: OpenOptions = {},
 ): Promise<OpenedDocument> {
   const password = options.password ?? '';
+  // どの経路でも同じ起点・同じ数え方で測る（SPEC-RECOVER-DOCUMENT-005）
+  const afterEof = measureAfterEof(bytes);
 
   let doc: PdfDocument | null = null;
   let refusal: string | null = null;
@@ -358,6 +377,7 @@ export async function openDocument(
         encrypted: doc.encryption !== undefined,
         authenticated: true,
         encryptDict: readEncryptDict(bytes, doc.origin, doc.trailer, doc.xref),
+        afterEof,
       },
     };
   }
@@ -417,6 +437,7 @@ export async function openDocument(
         encrypted: rebuiltDoc.encrypted,
         authenticated: rebuiltDoc.authenticated,
         encryptDict: rebuiltDoc.encryptDict,
+        afterEof,
       },
     };
   }
@@ -440,6 +461,7 @@ export async function openDocument(
         encrypted: doc.encryption !== undefined,
         authenticated: true,
         encryptDict: readEncryptDict(bytes, doc.origin, doc.trailer, doc.xref),
+        afterEof,
       },
     };
   }
@@ -466,6 +488,7 @@ export async function openDocument(
       encrypted: built.encrypted,
       authenticated: built.authenticated,
       encryptDict: built.encryptDict,
+      afterEof,
     },
   };
 }
@@ -490,5 +513,6 @@ export function toReadingScope(scope: DocumentScope): ReadingScope {
     objects: scope.objects,
     encrypted: scope.encrypted,
     authenticated: scope.authenticated,
+    afterEof: scope.afterEof === null ? null : { ...scope.afterEof },
   };
 }

@@ -5,6 +5,41 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-26
+
+`scope` に **`afterEof`** を足す（change `bytes-after-eof`、SPEC-RECOVER-DOCUMENT-005、pdf-reader-mcp#151）。
+
+### Added
+
+- **`DocumentScope.afterEof` と `ReadingScope.afterEof`（`{ bytes, objects } | null`）。**
+  ファイルの中で最後の `startxref` の後ろにある最初の `%%EOF` を起点にして、その後ろを測る。
+  `bytes` は最初の空白でないバイトからファイルの末尾までの長さ（空白だけなら 0）、
+  `objects` はそこにある `N G obj` の数。起点が無いとき（`startxref` が無い・最後の
+  `startxref` の後ろに `%%EOF` が無い）は `null`。
+- 根拠は ISO 32000-2 §7.5.5（ファイルの最後の行は `%%EOF` だけ）と §7.5.6（足した trailer は
+  それぞれ自分の `%%EOF` で終わる）。
+
+### なぜ足すか
+
+- 増分更新の途中で切れたファイルは、最後の `startxref` が前の版のものになり、前の版として
+  エラーなく読める。`recovered` は `false`、`chainStop.kind` は `complete` で、壊れていない
+  文書と同じ値だった。足しかけの分に入っていた署名は読まれず、pdf-verify-mcp 0.47.1 は
+  署名 0 個（`POL-CAUTION-UNSIGNED`）、pdf-reader-mcp 0.49.0 は `totalFields: 0` と答えていた。
+- 見つからなかった理由: 検体が「入口が壊れた文書」と「チェーンが止まった文書」だけで、
+  「前の版は無事で、後ろに足しかけの分が残る文書」が無かった。
+
+### 変わらないこと
+
+- `scope` のほかの項目、相互参照表、trailer、版。normativepdf のコーパス 2,914 個と
+  検体 20 個で、公開版 0.2.3 と比べて差 0 件。切れたファイルはこれまでどおり前の版として読む。
+- `afterEof` は観測で、「増分更新が途中で切れた」という判定は返さない。コーパスでは
+  2,912 個が `{ bytes: 0, objects: 0 }`、2 個がバイトだけ（39・8）、オブジェクトありは 0 個。
+
+### 利用側への影響
+
+- `DocumentScope`・`ReadingScope` に必須の項目が増える。この型の値を自分で組み立てている
+  コード（テストの検体など）は、`afterEof` を足すまで型検査が落ちる。
+
 ## [0.2.3] - 2026-12-24
 
 normativepdf を **0.14.0 から 0.15.0** に上げる。recover の API と振る舞いは変わらない。
